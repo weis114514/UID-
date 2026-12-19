@@ -27,7 +27,7 @@ jobs:
           fi
           SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMGR" ]; then SDKMGR="$(command -v sdkmanager)"; fi
-          yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
+          (yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null 2>&1) || true
           NDK="$SDK/ndk/27.3.13750724"
           if [ ! -d "$NDK" ]; then
             "$SDKMGR" --sdk_root="$SDK" "ndk;27.3.13750724" > /dev/null 2>&1 || true
@@ -44,10 +44,14 @@ jobs:
       - name: Patch build script for Linux toolchain
         run: |
           sed -i 's/windows-x86_64/linux-x86_64/g; s/[.]exe//g' tools/uid-seccomp-module/build.py
-          grep -n 'linux-x86_64\\|clang++\\|llvm-readelf' tools/uid-seccomp-module/build.py
+          sed -n '10,20p' tools/uid-seccomp-module/build.py
+          grep -c 'linux-x86_64' tools/uid-seccomp-module/build.py || true
 
       - name: Build module
         run: python3 tools/uid-seccomp-module/build.py --module-only --output out
+
+      - name: Show output
+        run: ls -la out || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
