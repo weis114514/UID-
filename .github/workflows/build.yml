@@ -1,0 +1,59 @@
+name: Build UID Filter Module
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK and NDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
+          export ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK"
+          if [ ! -d "$SDK/cmdline-tools/latest" ]; then
+            mkdir -p "$SDK"
+            curl -sSfL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools-tmp"
+            mkdir -p "$SDK/cmdline-tools"
+            mv "$SDK/cmdline-tools-tmp/cmdline-tools" "$SDK/cmdline-tools/latest"
+            rm -rf "$SDK/cmdline-tools-tmp" /tmp/cmdline-tools.zip
+          fi
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then SDKMGR="$(command -v sdkmanager)"; fi
+          yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
+          NDK="$SDK/ndk/27.3.13750724"
+          if [ ! -d "$NDK" ]; then
+            "$SDKMGR" --sdk_root="$SDK" "ndk;27.3.13750724" > /dev/null 2>&1 || true
+          fi
+          if [ ! -d "$NDK" ]; then
+            NDK="$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n1)"
+          fi
+          echo "Using NDK: $NDK"
+          ls "$NDK/toolchains/llvm/prebuilt/"
+          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
+          echo "ANDROID_HOME=$SDK" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$NDK" >> $GITHUB_ENV
+
+      - name: Patch build script for Linux toolchain
+        run: |
+          sed -i 's/windows-x86_64/linux-x86_64/g; s/[.]exe//g' tools/uid-seccomp-module/build.py
+          grep -n 'linux-x86_64\\|clang++\\|llvm-readelf' tools/uid-seccomp-module/build.py
+
+      - name: Build module
+        run: python3 tools/uid-seccomp-module/build.py --module-only --output out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cq-uid-seccomp-0.2.8
+          path: |
+            out/*.zip
+            out/*.zip.sha256
+            out/artifacts.json
